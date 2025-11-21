@@ -38,23 +38,10 @@ target = tvm.target.Target("cuda")
 
 # change if we need some line num and file name
 log_file = "sketch.json"
-line_num = []
 
 old_log = open(log_file, "r")
 all_config = old_log.readlines()
-
-# df = pandas.read_csv("extract_tiling_cuda_testCase_8_matmul_M224_N224_K224.csv")
-line_num = list(range(0, len(all_config)))
-
-subset_confg=[]
-# print("selected line number in json : ", line_num)
-
-# subset_confg = []
-if (len(line_num) == 0):
-    subset_confg = all_config
-else:
-    for i in line_num:
-        subset_confg.append(all_config[i])
+assert len(all_config) > 0, "No configuration found in the log file."
 
 str_headers = '''
 #include <cassert>
@@ -87,34 +74,18 @@ with open(file_path, "r") as f:
     with open("Resnet10_all.cu", "w") as f2:
         f2.writelines(lines)
 
-for idx, line in enumerate(subset_confg):
+for idx, line in enumerate(all_config):
     N, H, W, CO, CI, KH, KW, strides, padding = extract_values_from_json(line)
     task = auto_scheduler.SearchTask(
         func=conv2d, args=(N, H, W, CO, CI, KH, KW, strides, padding), target=target
     )
-    
-    # print("======> ", line_num[idx], "  ", line, flush=True)
-    # print("-------------------- # {} ------------------------------------- ".format(idx), flush=True)
-
-    
-    # tmp_file = open("profiling_tmp.json", "w")
-    # tmp_file.write(line)
-    # tmp_file.flush()
     inp, _ = load_record_from_string(line)
     # task.get_measure_state(tmp_file.name)
     sch, args = task.compute_dag.apply_steps_from_state(
             inp.state, task.layout_rewrite_option
         )
-    # new_state = task.compute_dag.infer_bound_from_state(inp.state)
-    # print("new_state: ", new_state)
-    
-    # features = auto_scheduler.feature.get_per_store_features_from_states([inp.state], task)
-    # print("features: ", features)
-    
     ir_module = tvm.lower(sch, args)
-    # print("IR Module: ", ir_module)
     primfunc = ir_module["main"]
-    # print("PrimFunc: ", primfunc)
     from tvm.tir.analysis import verify_gpu_code
     valid = verify_gpu_code(primfunc, {"max_shared_memory_per_block": 48*1024, "max_threads_per_block": 1024})
     print("valid: ", valid)
@@ -127,8 +98,6 @@ for idx, line in enumerate(subset_confg):
     str_source = str_source[str_source.find("extern"):]
     # replace "default_function_kernel0" with "default_function_kernel{idx}"
     str_source = str_source.replace("default_function_kernel", f"default_function_kernel{idx}")
-    
-    # print("source code: \n", str_source)
     
     # dump to file kernel+idx.cuh
     with open(f"kernel{idx}.cuh", "w") as f:
